@@ -15,13 +15,13 @@ interface PortfolioData {
 }
 
 function parsePortfolioExcel(buffer: ArrayBuffer): PortfolioData {
-  const wb = XLSX.read(buffer, { type: "array" });
+  const wb = XLSX.read(buffer, { type: "array", cellDates: true });
   const ws = wb.Sheets[wb.SheetNames[0]];
-  const rows: string[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" }) as string[][];
+  const rows: unknown[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" }) as unknown[][];
 
   if (rows.length < 2) throw new Error("Spreadsheet appears empty");
 
-  const headers = rows[0] as string[];
+  const headers = (rows[0] as string[]);
 
   const staticCols = [
     "Lease ID", "Profit Center", "Record Type", "Lease Status", "Affiliated",
@@ -57,8 +57,17 @@ function parsePortfolioExcel(buffer: ArrayBuffer): PortfolioData {
     if (idx !== -1) financialIdxs.push({ label, startIdx: idx });
   }
 
-  const parseNum = (v: string): number => {
+  const formatCell = (v: unknown): string | number | null => {
+    if (v === null || v === undefined || v === "") return null;
+    if (v instanceof Date) {
+      return `${v.getMonth() + 1}/${v.getDate()}/${v.getFullYear()}`;
+    }
+    return v as string | number;
+  };
+
+  const parseNum = (v: unknown): number => {
     if (!v) return 0;
+    if (v instanceof Date) return 0;
     const n = parseFloat(String(v).replace(/[$,]/g, ""));
     return isNaN(n) ? 0 : n;
   };
@@ -66,19 +75,19 @@ function parsePortfolioExcel(buffer: ArrayBuffer): PortfolioData {
   const properties: Record<string, string | number | null>[] = [];
 
   for (let r = 1; r < rows.length; r++) {
-    const row = rows[r] as string[];
+    const row = rows[r] as unknown[];
     if (!row[0]) continue;
 
     const prop: Record<string, string | number | null> = {};
 
     for (const idx of staticIdxs) {
-      if (idx < row.length) prop[headers[idx]] = row[idx] || null;
+      if (idx < row.length) prop[headers[idx] as string] = formatCell(row[idx]);
     }
 
     for (const { label, startIdx } of financialIdxs) {
       let fy27 = 0, fy28 = 0;
-      for (let m = 0; m < 12; m++) fy27 += parseNum(row[startIdx + m] || "");
-      for (let m = 12; m < 24; m++) fy28 += parseNum(row[startIdx + m] || "");
+      for (let m = 0; m < 12; m++) fy27 += parseNum(row[startIdx + m]);
+      for (let m = 12; m < 24; m++) fy28 += parseNum(row[startIdx + m]);
       prop[`${label} FY2027`] = Math.round(fy27);
       prop[`${label} FY2028`] = Math.round(fy28);
     }
